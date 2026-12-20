@@ -1,0 +1,11 @@
+{
+  "parent": "mekanism:block/machine_front_led",
+  "textures": {
+    "sides": "mekacrafter:block/mekacrafter/side",
+    "front": "mekacrafter:block/mekacrafter/front",
+    "front_led": "mekacrafter:block/mekacrafter/front_led_off",
+    "up": "mekacrafter:block/mekacrafter/top",
+    "down": "mekacrafter:block/mekacrafter/bottom",
+    "south": "mekacrafter:block/mekacrafter/back"
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "bonus_rolls": 0.0,
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "mekacrafter:mekacrafter",
+          "modifier": [
+            {
+              "source": "block_entity",
+              "type": "minecraft:copy_name"
+            },
+            {
+              "source": "block_entity",
+              "include": [
+                "mekanism:upgrades",
+                "mekanism:energy",
+                "mekanism:items",
+                "mekacrafter:bound_frequency",
+                "mekacrafter:reserved_inputs",
+                "mekacrafter:last_configurator"
+              ],
+              "type": "minecraft:copy_components"
+            }
+          ]
+        }
+      ],
+      "rolls": 1.0,
+      "condition": {
+        "type": "minecraft:survives_explosion"
+      },
+      "name": "main"
+    }
+  ],
+  "random_sequence": "mekacrafter:blocks/mekacrafter"
+}

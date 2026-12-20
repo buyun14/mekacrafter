@@ -1,0 +1,6 @@
+{
+  "parent": "mekacrafter:block/mekacrafter",
+  "textures": {
+    "front_led": "mekacrafter:block/mekacrafter/front_led_on"
+  }
+}

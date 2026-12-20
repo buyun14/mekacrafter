@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "ABA",
+    "BCB",
+    "ABA"
+  ],
+  "key": {
+    "A": "mekanism:ultimate_induction_provider",
+    "B": "mekanism:qio_drive_supermassive",
+    "C": "mekanism:robit"
+  },
+  "result": {
+    "id": "mekacrafter:mekacrafter",
+    "count": 1
+  }
+}

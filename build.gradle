@@ -1,0 +1,49 @@
+plugins {
+    id 'java'
+    id 'net.neoforged.moddev' version '2.0.148'
+}
+group = 'com.mekacrafter'
+version = '26.3-1.0.1'
+java.toolchain.languageVersion = JavaLanguageVersion.of(25)
+neoForge {
+    version = '26.3.0.119'
+    runs {
+        server {
+            server()
+            programArgument '--nogui'
+            if (project.hasProperty('smoke')) {
+                gameDirectory = file('build/smoke')
+                programArguments.addAll('--serverId', 'smoke', '--port', '0')
+            }
+        }
+        client { client() }
+    }
+    mods { mekacrafter { sourceSet sourceSets.main } }
+}
+dependencies {
+    implementation files(findProperty('mekanismJar') ?: '../Mekanism/build/libs/Mekanism-26.3-10.8.0.homebaked.jar')
+    if (project.hasProperty('sprawlJar')) runtimeOnly files(project.property('sprawlJar'))
+}
+tasks.withType(JavaCompile).configureEach {
+    options.compilerArgs += ['-Xmaxerrs','1000']
+    options.encoding = 'UTF-8'
+}
+
+if (project.hasProperty('smoke')) {
+    sourceSets.main.java.srcDir 'src/smoke/java'
+    tasks.jar { exclude 'com/mekacrafter/smoke/**' }
+    def smokeDir = layout.buildDirectory.dir("smoke").get().asFile
+    def marker = new File(smokeDir, "passed.txt")
+    tasks.named("runServer") {
+        doFirst {
+            smokeDir.mkdirs()
+            marker.delete()
+            new File(smokeDir, "server.properties").text = "server-ip=127.0.0.1\nserver-port=0\n"
+        }
+        doLast {
+            if (!marker.isFile()) throw new GradleException("MekaCrafter smoke test did not complete. See build/smoke/logs/latest.log")
+        }
+    }
+}
+
+tasks.jar { from("LICENSE") }
