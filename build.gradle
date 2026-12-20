@@ -3,7 +3,7 @@ plugins {
     id 'net.neoforged.moddev' version '2.0.148'
 }
 group = 'com.mekacrafter'
-version = '26.3-1.0.1'
+version = '26.3-2.0.0-beta.1'
 java.toolchain.languageVersion = JavaLanguageVersion.of(25)
 neoForge {
     version = '26.3.0.119'
@@ -47,3 +47,14 @@ if (project.hasProperty('smoke')) {
 }
 
 tasks.jar { from("LICENSE") }
+
+repositories {
+    maven {
+        url = 'https://maven.blamejared.com'
+        content { includeGroup 'mezz.jei'; includeGroup 'net.mezzdev.config' }
+    }
+}
+dependencies {
+    compileOnly 'mezz.jei:jei-26.3-common-api:31.25.0.136'
+    if (project.hasProperty('jei')) runtimeOnly 'mezz.jei:jei-26.3-neoforge:31.25.0.136'
+}

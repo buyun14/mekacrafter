@@ -189,7 +189,7 @@ public class MekaCrafterScreen extends GuiMekanismTile<MekaCrafterBlockEntity, M
       MachineClientState.Snapshot snapshot = this.snapshot();
       List<AutoCraftJob> jobs = snapshot == null ? List.of() : snapshot.jobs();
       this.updateQueue(jobs);
-      this.cancelButton.active = this.selectedQueueJob() != null || activeJob(snapshot) != null;
+      this.cancelButton.active = this.selectedQueueJob() != null;
       this.clearButton.active = jobs.stream().anyMatch(job -> job.state().isTerminal());
       int missingCount = snapshot == null ? 0 : snapshot.missing().size();
       this.missingButton.active = missingCount > 0 || this.missingWindow != null;
@@ -199,7 +199,11 @@ public class MekaCrafterScreen extends GuiMekanismTile<MekaCrafterBlockEntity, M
    }
 
    private void updateQueue(List<AutoCraftJob> jobs) {
+      AutoCraftJob selectedJob = selectedQueueJob();
       this.queueEntries = jobs;
+      if (selectedJob != null && (selectedQueueJob() == null || !selectedJob.jobId().equals(selectedQueueJob().jobId()))) {
+         queueList.clearSelection();
+      }
       List<String> lines = new ArrayList<>(jobs.size());
 
       for (AutoCraftJob job : jobs) {
@@ -291,10 +295,6 @@ public class MekaCrafterScreen extends GuiMekanismTile<MekaCrafterBlockEntity, M
 
    private void cancelSelectedJob() {
       AutoCraftJob job = this.selectedQueueJob();
-      if (job == null) {
-         job = activeJob(this.snapshot());
-      }
-
       if (job != null) {
          net.neoforged.neoforge.client.network.ClientPacketDistributor.sendToServer(
             new C2SCancelMachineJobPacket(((MekaCrafterBlockEntity)this.tile).getBlockPos(), job.jobId()), new CustomPacketPayload[0]

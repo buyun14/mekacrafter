@@ -21,6 +21,8 @@ import com.mekacrafter.network.packet.S2CJobNotificationPacket;
 import com.mekacrafter.util.LangKeys;
 import com.mekacrafter.util.ModLog;
 import com.mekacrafter.util.NbtCodecs;
+import com.mekacrafter.terminal.Terminal;
+import net.minecraft.network.chat.Component;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -113,7 +115,9 @@ public class MekaCrafterBlockEntity extends TileEntityMekanism {
    protected boolean onUpdateServer(ServerLevel level) {
       boolean sendUpdatePacket = super.onUpdateServer(level);
       this.setActive(this.machineState == MekaCrafterMachineState.PLANNING_ASYNC || this.machineState == MekaCrafterMachineState.RUNNING);
+      Terminal.track(this);
       this.tickMachine();
+      if (!rules.isEmpty() && Math.floorMod(level.getGameTime()+worldPosition.asLong(),200)==0) maintain(level);
       return sendUpdatePacket;
    }
 
@@ -154,6 +158,7 @@ public class MekaCrafterBlockEntity extends TileEntityMekanism {
    }
 
    public void bindToPlayerFrequency(Player player, FrequencyTarget target) {
+      if (!target.equals(boundFrequency)) rules.clear();
       this.lastConfigurator = player.getUUID();
       this.boundFrequency = target;
       this.markForSave();
@@ -165,6 +170,10 @@ public class MekaCrafterBlockEntity extends TileEntityMekanism {
    }
 
    public MekaCrafterBlockEntity.EnqueueResult enqueueCraftWithStatus(Player player, ItemStack targetStack, long amount) {
+      return enqueue(player, targetStack, amount, "");
+   }
+
+   public EnqueueResult enqueue(Player player, ItemStack targetStack, long amount, String recipe) {
       if (this.boundFrequency == null) {
          this.statusMessageKey = "block.mekacrafter.no_frequency_bound";
          this.markForSave();
@@ -172,7 +181,9 @@ public class MekaCrafterBlockEntity extends TileEntityMekanism {
       }
 
       if (!targetStack.isEmpty() && amount > 0L && amount <= 9_999_999L) {
-         if (this.jobs.size() >= 24) {
+         if (jobs.size() >= MAX_JOBS) jobs.stream().filter(j -> j.state().isTerminal())
+            .min(Comparator.comparingLong(AutoCraftJob::updatedGameTime)).ifPresent(jobs::remove);
+         if (this.jobs.size() >= MAX_JOBS) {
             this.statusMessageKey = LangKeys.QUEUE_FULL;
             this.markForSave();
             return new MekaCrafterBlockEntity.EnqueueResult(false, LangKeys.QUEUE_FULL);
@@ -185,6 +196,7 @@ public class MekaCrafterBlockEntity extends TileEntityMekanism {
                amount,
                this.level == null ? 0L : this.level.getGameTime()
             );
+            job.lockRecipe(recipe);
             this.jobs.add(job);
             this.statusMessageKey = "block.mekacrafter.job_queued";
             this.lastMissingStacks = List.of();
@@ -314,6 +326,10 @@ public class MekaCrafterBlockEntity extends TileEntityMekanism {
       this.lastConfigurator = tag.contains("LastConfigurator") ? tag.read("LastConfigurator", net.minecraft.core.UUIDUtil.CODEC).orElseThrow() : null;
       this.boundFrequency = tag.contains("BoundFrequency") ? FrequencyTarget.load(tag.getCompoundOrEmpty("BoundFrequency")) : null;
       this.clientFrequencyBound = this.boundFrequency != null;
+      rules.clear();
+      for (var item : tag.getListOrEmpty("StockRules")) {
+         if (item instanceof CompoundTag rule) rules.put(rule.getStringOr("id",""), rule.getIntOr("count",0));
+      }
       this.jobs.clear();
       this.jobs.addAll(NbtCodecs.readCompoundList(tag, "Jobs", provider, AutoCraftJob::load));
       this.reservedInputs.clear();
@@ -346,6 +362,14 @@ public class MekaCrafterBlockEntity extends TileEntityMekanism {
          tag.put("BoundFrequency", this.boundFrequency.save());
       }
 
+      var list = new net.minecraft.nbt.ListTag();
+      rules.forEach((id, count) -> {
+         var rule = new CompoundTag();
+         rule.putString("id",id);
+         rule.putInt("count",count);
+         list.add(rule);
+      });
+      tag.put("StockRules",list);
       tag.put("Jobs", NbtCodecs.writeList(this.jobs, provider, AutoCraftJob::save));
       tag.put("ReservedInputs", NbtCodecs.writeList(this.flattenReservedInputs(), provider, StackAmount::save));
       output.store("MekaCrafter", CompoundTag.CODEC, tag);
@@ -739,7 +763,7 @@ public class MekaCrafterBlockEntity extends TileEntityMekanism {
          for (AutoCraftJob job : this.jobs) {
             if (job.state() == JobState.QUEUED && !MachineJobQueue.hasEarlierPreflightWorkInRoot(this.jobs, job.rootJobId(), job.jobId())) {
                this.activeJobId = job.jobId();
-               this.pendingRequest = new AutoCraftRequest(job.targetItem(), job.requestedAmount());
+               this.pendingRequest = new AutoCraftRequest(job.targetItem(), job.requestedAmount(), job.recipe());
                this.plannedCraft = null;
                this.planningTicks = 0;
                this.planningCooldownTicks = 0;
@@ -759,7 +783,7 @@ public class MekaCrafterBlockEntity extends TileEntityMekanism {
          for (AutoCraftJob job : this.jobs) {
             if (job.state() == JobState.PLANNED && !MachineJobQueue.hasEarlierNonTerminalInRoot(this.jobs, job.rootJobId(), job.jobId())) {
                this.activeJobId = job.jobId();
-               this.pendingRequest = new AutoCraftRequest(job.targetItem(), job.requestedAmount());
+               this.pendingRequest = new AutoCraftRequest(job.targetItem(), job.requestedAmount(), job.recipe());
                this.plannedCraft = null;
                this.planningTicks = 0;
                this.planningCooldownTicks = 0;
@@ -855,9 +879,7 @@ public class MekaCrafterBlockEntity extends TileEntityMekanism {
          this.startNextQueuedJob();
       } else {
          this.trimTerminalJobs();
-         UUID activeJobIdBeforReset = this.activeJobId;
          this.resetToIdle(messageKey, true);
-         this.activeJobId = activeJobIdBeforReset;
       }
    }
 
@@ -933,7 +955,7 @@ public class MekaCrafterBlockEntity extends TileEntityMekanism {
 
          RecipePlanner planner = new RecipePlanner(this.level, FULL_PLAN_MAX_OPERATIONS, MAIN_THREAD_ESTIMATE_TIME_NANOS);
          List<StackAmount> recomputed = planner.estimateSnapshotAwareMissingMaterials(
-            new AutoCraftRequest(rootJob.targetItem(), rootJob.requestedAmount()), snapshot, MachineJobQueue.queuedJobsBefore(this.jobs, rootJob.jobId())
+            new AutoCraftRequest(rootJob.targetItem(), rootJob.requestedAmount(), rootJob.recipe()), snapshot, MachineJobQueue.queuedJobsBefore(this.jobs, rootJob.jobId())
          );
          return recomputed.isEmpty() ? fallbackMissing : recomputed;
       } else {
@@ -1055,6 +1077,72 @@ public class MekaCrafterBlockEntity extends TileEntityMekanism {
       }
 
       return consolidated;
+   }
+
+   private final Map<String,Integer> rules = new LinkedHashMap<>();
+
+   public int costPerTick() { return energyContainer.getEnergyPerTick(); }
+
+   public long loadScore() {
+      return (energyContainer.getAmountAsLong()<costPerTick() ? 1L<<48 : 0L)
+         + Math.max(0,executionTicksRequired-executionTicks)
+         + jobs.stream().filter(j -> !j.state().isTerminal()).count()*200;
+   }
+
+   public List<AutoCraftJob> previewQueue() {
+      return jobs.stream().filter(j -> !j.state().isTerminal() && (reservedInputs.isEmpty() || !j.jobId().equals(activeJobId)))
+         .map(j -> {
+            var copy = new AutoCraftJob(j.jobId(), j.frequencyTarget(), j.requesterId(), j.targetItem(), j.requestedAmount(), j.createdGameTime());
+            copy.lockRecipe(j.recipe());
+            return copy;
+         }).toList();
+   }
+
+   public boolean canManage(ServerPlayer player) {
+      return player.getUUID().equals(lastConfigurator) || player.level().getServer().getPlayerList().isOp(player.nameAndId());
+   }
+
+   public Component updateRule(ServerPlayer p, Terminal.Request request, ItemStack output) {
+      if (!canManage(p))
+         return Component.translatable("mekacrafter.terminal.denied");
+      if (request.op()==Terminal.Op.REMOVE) {
+         if (rules.remove(request.recipe())==null) return Component.translatable("mekacrafter.terminal.invalid");
+      }
+      else if (rules.size()<16 || rules.containsKey(request.recipe())) rules.put(request.recipe(),request.count());
+      else return Component.translatable(LangKeys.QUEUE_FULL);
+      markForSave();
+      return Component.translatable("mekacrafter.terminal.saved",output.getHoverName());
+   }
+
+   public void listRules(List<Terminal.Row> rows) {
+      rules.forEach((id,count) -> rows.add(new Terminal.Row("r"+Terminal.key(this)+"|"+id,Component.literal(Terminal.key(this)+" "+id+" < "+Math.ceilDiv(count,2)+" → "+count))));
+   }
+
+   private void maintain(ServerLevel level) {
+      if (lastConfigurator == null || boundFrequency == null || !boundFrequency.canAccess(lastConfigurator)
+            || !reservedInputs.isEmpty() || jobs.stream().anyMatch(j -> !j.state().isTerminal())) return;
+      var bridge = resolveBoundFrequency(level.getServer()).orElse(null);
+      if (bridge==null || bridge.frequency().getTotalItemCountCapacity()==0) return;
+      for (var rule : rules.entrySet()) {
+         var id = net.minecraft.resources.Identifier.tryParse(rule.getKey());
+         if (id==null || rule.getValue()<=0) continue;
+         var holder = level.recipeAccess().byKey(net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.RECIPE,id)).orElse(null);
+         if (holder==null || !RecipePlanner.supportsAutoCrafting(holder.value())) continue;
+         var output = RecipePlanner.resultOf(holder.value());
+         if (output.isEmpty()) continue;
+         var identity = ItemIdentity.of(output);
+         long count = bridge.frequency().getStored(net.neoforged.neoforge.transfer.item.ItemResource.of(output));
+         if (count>=Math.ceilDiv(rule.getValue(),2) || Terminal.hasOrder(boundFrequency,identity)) continue;
+         if (jobs.size()>=MAX_JOBS) jobs.removeFirst();
+         var job = new AutoCraftJob(UUID.randomUUID(),boundFrequency,lastConfigurator,identity,rule.getValue()-count,level.getGameTime());
+         job.lockRecipe(rule.getKey());
+         // Give subsequent rules a chance even when this item cannot be produced.
+         rules.remove(rule.getKey());
+         rules.put(rule.getKey(),rule.getValue());
+         jobs.add(job);
+         markForSave();
+         return;
+      }
    }
 
    public record EnqueueResult(boolean accepted, String messageKey) {

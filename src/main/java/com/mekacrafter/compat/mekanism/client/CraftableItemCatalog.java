@@ -22,6 +22,8 @@ import net.minecraft.world.level.Level;
 
 public final class CraftableItemCatalog {
    private static final Map<ItemIdentity, CraftableItemCatalog.CatalogEntry> CRAFTABLES = new LinkedHashMap<>();
+   private static final Map<ItemIdentity,String> IDS = new LinkedHashMap<>();
+   public static String recipe(ItemStack stack) { return IDS.getOrDefault(ItemIdentity.of(stack),""); }
    private static int revision;
    private static int cachedRevision = -1;
    private static String cachedQuery = "";
@@ -32,6 +34,7 @@ public final class CraftableItemCatalog {
 
    public static void rebuild(net.minecraft.world.item.crafting.RecipeMap recipes) {
       CRAFTABLES.clear();
+      IDS.clear();
       revision++;
       List<RecipeHolder<? extends Recipe<?>>> holders = new ArrayList<>();
       holders.addAll(recipes.byType(RecipeType.CRAFTING));
@@ -43,6 +46,7 @@ public final class CraftableItemCatalog {
             ItemStack result = RecipePlanner.resultOf(recipe);
             if (!result.isEmpty()) {
                ItemIdentity identity = ItemIdentity.of(result);
+               IDS.putIfAbsent(identity, holder.id().identifier().toString());
                CRAFTABLES.putIfAbsent(identity, CraftableItemCatalog.CatalogEntry.of(result));
             }
          }
@@ -111,6 +115,12 @@ public final class CraftableItemCatalog {
             return entry -> true;
          }
 
+         if (normalized.startsWith("@")) {
+            String[] parts = normalized.substring(1).split(" ", 2);
+            QueryMatcher rest = compile(parts.length == 1 ? "" : parts[1]);
+            return entry -> entry.namespace().contains(parts[0]) && rest.matches(entry);
+         }
+
          if (normalized.startsWith("#")) {
             return entry -> entry.tags().contains(normalized);
          }
@@ -124,7 +134,7 @@ public final class CraftableItemCatalog {
                return entry -> false;
             }
          } else {
-            return entry -> entry.name().contains(normalized)
+            return entry -> entry.name().contains(normalized) || com.mekacrafter.client.Pinyin.matches(entry.name(), normalized)
                || entry.namespace().contains(normalized)
                || entry.itemId().contains(normalized)
                || entry.tags().stream().anyMatch(tag -> tag.contains(normalized));

@@ -48,6 +48,7 @@ public final class RecipePlanner {
    private static final int MAX_DEPTH_SCORE = 10000;
    private static final Map<RecipeManager, RecipePlanner.RecipeIndex> RECIPE_INDEX_CACHE = Collections.synchronizedMap(new WeakHashMap<>());
    private final Level level;
+   private String rootRecipe = "";
    private final int maxPlanOperations;
    private final long maxPlanTimeNanos;
    private final Map<ItemIdentity, Integer> depthCache = new LinkedHashMap<>();
@@ -85,6 +86,7 @@ public final class RecipePlanner {
          return CraftPlanResult.failure(queueReservation.messageKey, flattenMissing(queueReservation));
       }
 
+      rootRecipe = request.recipe();
       QioInventorySnapshot reservedSnapshot = queueReservation.snapshot.copy();
       long startNanos = System.nanoTime();
       long deadlineNanos = startNanos + this.maxPlanTimeNanos;
@@ -212,6 +214,7 @@ public final class RecipePlanner {
          RecipePlanner.PlannerState reservationState = new RecipePlanner.PlannerState(snapshot);
 
          for (AutoCraftJob job : existingJobs) {
+            rootRecipe = job == null ? "" : job.recipe();
             if (job != null
                && !job.state().isTerminal()
                && job.requestedAmount() > 0L
@@ -271,6 +274,9 @@ public final class RecipePlanner {
          } else {
             try {
                List<RecipeHolder<? extends Recipe<?>>> candidates = this.findCandidates(target);
+               if (state.recursionStack.size() == 1 && !rootRecipe.isEmpty()) {
+                  candidates = candidates.stream().filter(h -> h.id().identifier().toString().equals(rootRecipe)).toList();
+               }
                ModLog.debug("Resolving {} x{} with {} candidate recipes", describe(target), amount, candidates.size());
                if (candidates.isEmpty()) {
                   if (state.relaxedMissing) {
@@ -279,7 +285,7 @@ public final class RecipePlanner {
                   } else {
                      state.messageKey = LangKeys.NO_VALID_RECIPE;
                      state.recordMissing(RecipePlanner.MissingStackKey.of(target), amount);
-                     this.structuralFailureCache.put(RecipePlanner.ProductionQuery.of(target, amount), LangKeys.NO_VALID_RECIPE);
+                     if (state.recursionStack.size() != 1 || rootRecipe.isEmpty()) this.structuralFailureCache.put(RecipePlanner.ProductionQuery.of(target, amount), LangKeys.NO_VALID_RECIPE);
                      return false;
                   }
                } else {
@@ -872,6 +878,25 @@ public final class RecipePlanner {
          memo.put(target, false);
          return false;
       }
+   }
+
+   // Prefer a tag variant with an immediately available input, e.g. birch planks
+   // when the QIO has birch logs. Full recursive planning remains asynchronous.
+   public int supplyRank(ItemIdentity target, mekanism.common.content.qio.QIOFrequency frequency) {
+      var recipes = findCandidates(target);
+      if (recipes.isEmpty()) return 0;
+      for (var holder : recipes) {
+         boolean available = true;
+         for (var ingredient : ingredients(holder.value())) {
+            if (ingredient != null && ingredient.items().noneMatch(item ->
+                  frequency.getStored(net.neoforged.neoforge.transfer.item.ItemResource.of(item)) > 0)) {
+               available = false;
+               break;
+            }
+         }
+         if (available) return 2;
+      }
+      return 1;
    }
 
    private List<RecipeHolder<? extends Recipe<?>>> scanCandidates(ItemIdentity target) {

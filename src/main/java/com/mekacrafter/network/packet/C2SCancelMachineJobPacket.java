@@ -29,7 +29,7 @@ public record C2SCancelMachineJobPacket(BlockPos pos, UUID jobId) implements Cus
    public static void handle(C2SCancelMachineJobPacket packet, IPayloadContext context) {
       if (context.player() instanceof ServerPlayer player) {
          MekaCrafterBlockEntity tile = MekaCrafterMenu.accessibleTile(player, packet.pos);
-         if (tile != null && tile.cancelJob(player.level().getServer(), packet.jobId)) {
+         if (tile != null && com.mekacrafter.terminal.Terminal.canCancel(player, tile, packet.jobId) && tile.cancelJob(player.level().getServer(), packet.jobId)) {
             PacketDistributor.sendToPlayer(player, S2CMachineSnapshotPacket.from(tile), new CustomPacketPayload[0]);
          }
       }

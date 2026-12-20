@@ -27,7 +27,7 @@ public record C2SClearMachineMissingPacket(BlockPos pos) implements CustomPacket
    public static void handle(C2SClearMachineMissingPacket packet, IPayloadContext context) {
       if (context.player() instanceof ServerPlayer player) {
          MekaCrafterBlockEntity tile = MekaCrafterMenu.accessibleTile(player, packet.pos);
-         if (tile != null) {
+         if (tile != null && tile.canManage(player)) {
             tile.clearMissingList();
             PacketDistributor.sendToPlayer(player, S2CMachineSnapshotPacket.from(tile), new CustomPacketPayload[0]);
          }

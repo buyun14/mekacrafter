@@ -27,7 +27,7 @@ public record C2SClearMachineJobsPacket(BlockPos pos) implements CustomPacketPay
    public static void handle(C2SClearMachineJobsPacket packet, IPayloadContext context) {
       if (context.player() instanceof ServerPlayer player) {
          MekaCrafterBlockEntity tile = MekaCrafterMenu.accessibleTile(player, packet.pos);
-         if (tile != null) {
+         if (tile != null && tile.canManage(player)) {
             tile.clearTerminalJobsAndReleaseInputs(player.level().getServer());
             PacketDistributor.sendToPlayer(player, S2CMachineSnapshotPacket.from(tile), new CustomPacketPayload[0]);
          }

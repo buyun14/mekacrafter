@@ -10,5 +10,6 @@ public class ServerLifecycleEvents {
    @SubscribeEvent
    public static void onServerStopping(ServerStoppingEvent event) {
       PlanningTaskManagerRegistry.getInstance().shutdown();
+      com.mekacrafter.terminal.Terminal.clear();
    }
 }

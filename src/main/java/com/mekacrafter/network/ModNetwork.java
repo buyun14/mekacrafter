@@ -15,7 +15,7 @@ import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 
 public final class ModNetwork {
-   private static final String PROTOCOL_VERSION = "1";
+   private static final String PROTOCOL_VERSION = "2";
 
    private ModNetwork() {
    }
@@ -29,7 +29,8 @@ public final class ModNetwork {
    }
 
    private static void onRegisterPayloadHandlers(RegisterPayloadHandlersEvent event) {
-      PayloadRegistrar registrar = event.registrar("1");
+      PayloadRegistrar registrar = event.registrar(PROTOCOL_VERSION);
+      com.mekacrafter.terminal.Terminal.register(registrar);
       registrar.playToServer(C2SRequestMachineSnapshotPacket.TYPE, C2SRequestMachineSnapshotPacket.STREAM_CODEC, C2SRequestMachineSnapshotPacket::handle);
       registrar.playToServer(C2SStartMachineCraftPacket.TYPE, C2SStartMachineCraftPacket.STREAM_CODEC, C2SStartMachineCraftPacket::handle);
       registrar.playToServer(C2SCancelMachineJobPacket.TYPE, C2SCancelMachineJobPacket.STREAM_CODEC, C2SCancelMachineJobPacket::handle);

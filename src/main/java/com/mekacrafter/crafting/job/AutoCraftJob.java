@@ -74,6 +74,10 @@ public final class AutoCraftJob {
       this.lastDecompositionSignature = "";
    }
 
+   private String recipe = "";
+   public String recipe() { return recipe; }
+   public void lockRecipe(String id) { this.recipe = id; }
+
    public UUID jobId() {
       return this.jobId;
    }
@@ -181,6 +185,7 @@ public final class AutoCraftJob {
       tag.store("requester", net.minecraft.core.UUIDUtil.CODEC, this.requesterId);
       tag.store("rootJobId", net.minecraft.core.UUIDUtil.CODEC, this.rootJobId);
       tag.put("target", this.targetItem.save(provider));
+      tag.putString("recipe", recipe);
       tag.putLong("amount", this.requestedAmount);
       tag.putLong("created", this.createdGameTime);
       tag.putLong("updated", this.updatedGameTime);
@@ -211,6 +216,7 @@ public final class AutoCraftJob {
          tag.getBooleanOr("intermediateJob", false)
       );
       job.updatedGameTime = tag.getLongOr("updated", 0L);
+      job.recipe = tag.getStringOr("recipe", "");
       job.state = JobState.valueOf(tag.getStringOr("state", ""));
       job.detailMessage = tag.getStringOr("detail", "");
       job.missingStacks = NbtCodecs.readCompoundList(tag, "missing", provider, StackAmount::load);
@@ -222,6 +228,7 @@ public final class AutoCraftJob {
    }
 
    public void write(RegistryFriendlyByteBuf buffer) {
+      buffer.writeUtf(recipe);
       buffer.writeUUID(this.jobId);
       this.frequencyTarget.write(buffer);
       buffer.writeUUID(this.requesterId);
@@ -241,6 +248,7 @@ public final class AutoCraftJob {
    }
 
    public static AutoCraftJob read(RegistryFriendlyByteBuf buffer) {
+      String recipe = buffer.readUtf();
       UUID jobId = buffer.readUUID();
       FrequencyTarget frequencyTarget = FrequencyTarget.read(buffer);
       UUID requesterId = buffer.readUUID();
@@ -258,6 +266,7 @@ public final class AutoCraftJob {
       int retryCount = buffer.readVarInt();
       String lastDecompositionSignature = buffer.readUtf();
       AutoCraftJob job = new AutoCraftJob(jobId, frequencyTarget, requesterId, rootJobId, targetItem, requestedAmount, createdGameTime, intermediateJob);
+      job.recipe = recipe;
       job.updatedGameTime = updatedGameTime;
       job.state = state;
       job.detailMessage = detailMessage;
